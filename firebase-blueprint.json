@@ -1,0 +1,498 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account metadata for AurumRoad.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt"]
+    },
+    "UserExpeditionRef": {
+      "title": "UserExpeditionRef",
+      "description": "User's personal bookmark reference to an expedition they belong to.",
+      "type": "object",
+      "properties": {
+        "expeditionId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "scout"]
+        },
+        "serverRegion": {
+          "type": "string",
+          "enum": ["Americas", "Europe", "Asia"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["expeditionId", "name", "role", "serverRegion", "joinedAt"]
+    },
+    "Expedition": {
+      "title": "Expedition",
+      "description": "A shared or personal Avalonian Roads mapping session for Ava Hunters.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "serverRegion": {
+          "type": "string",
+          "enum": ["Americas", "Europe", "Asia"]
+        },
+        "isJoinable": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "ownerId", "serverRegion", "isJoinable", "createdAt", "updatedAt"]
+    },
+    "ExpeditionMember": {
+      "title": "ExpeditionMember",
+      "description": "Authorized party member in an expedition.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "scout"]
+        },
+        "revealLimit": {
+          "type": "number"
+        },
+        "lastSeenMs": {
+          "type": "number"
+        },
+        "activeZoneName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "mappedCount": {
+          "type": "number"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "joinedAt"]
+    },
+    "MappedZone": {
+      "title": "MappedZone",
+      "description": "A mapped Avalonian road, resting place, or Royal/Outland portal node.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "Royal", "BZ", "Brecilien"]
+        },
+        "zoneKind": {
+          "type": "string",
+          "enum": ["gold_chest", "blue_chest", "green_chest", "resource", "rest", "portal_city", "standard"]
+        },
+        "chestStatus": {
+          "type": "string",
+          "enum": ["available", "respawning", "contested", "none"]
+        },
+        "chestRespawnMs": {
+          "type": "number"
+        },
+        "powerCore": {
+          "type": "string",
+          "enum": ["none", "green", "blue", "purple", "gold"]
+        },
+        "crystalCreature": {
+          "type": "boolean"
+        },
+        "redsCount": {
+          "type": "number"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "rotation": {
+          "type": "number"
+        },
+        "isHome": {
+          "type": "boolean"
+        },
+        "featuresJson": {
+          "type": "string",
+          "maxLength": 2400
+        },
+        "sharedWithUids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "tier", "zoneKind", "chestStatus", "chestRespawnMs", "powerCore", "crystalCreature", "redsCount", "x", "y", "notes", "rotation", "isHome", "featuresJson", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PortalConnection": {
+      "title": "PortalConnection",
+      "description": "An active Avalonian portal connection between two mapped zones.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromZoneId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toZoneId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromHandleId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "toHandleId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "size": {
+          "type": "number",
+          "enum": [2, 7, 20]
+        },
+        "charges": {
+          "type": "number"
+        },
+        "maxCharges": {
+          "type": "number"
+        },
+        "expiresAtMs": {
+          "type": "number"
+        },
+        "isBidirectional": {
+          "type": "boolean"
+        },
+        "sharedWithUids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "fromZoneId", "toZoneId", "fromHandleId", "toHandleId", "size", "charges", "maxCharges", "expiresAtMs", "isBidirectional", "createdBy", "createdAt", "updatedAt"]
+    },
+    "HuntLog": {
+      "title": "HuntLog",
+      "description": "Immutable activity record of Golden Chest clears, scouts, and PvP alerts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "zoneId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "zoneName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "action": {
+          "type": "string",
+          "enum": ["chest_cleared", "chest_available", "pvp_spotted", "portal_mapped", "loot_logged"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "scoutName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "zoneId", "zoneName", "action", "note", "scoutName", "createdBy", "createdAt"]
+    },
+    "LiveRoomSettings": {
+      "title": "LiveRoomSettings",
+      "description": "Default rules managed by the Server Admin for newly created live team rooms.",
+      "type": "object",
+      "properties": {
+        "maxPlayers": { "type": "number" },
+        "maxWorldBridgeLinks": { "type": "number" },
+        "maxMergedMaps": { "type": "number" },
+        "maxMergeHops": { "type": "number" },
+        "allowSystemMergeHelp": { "type": "boolean" },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maxPlayers", "maxWorldBridgeLinks", "maxMergedMaps", "maxMergeHops", "allowSystemMergeHelp", "updatedBy", "updatedAt"]
+    },
+    "LiveRoom": {
+      "title": "LiveRoom",
+      "description": "Cross-server live team room shared between players and Server Admin.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": { "type": "number" },
+        "updatedAtMs": { "type": "number" },
+        "resetAtMs": { "type": "number" },
+        "locked": { "type": "boolean" },
+        "maxPlayers": { "type": "number" },
+        "maxWorldBridgeLinks": { "type": "number" },
+        "maxMergedMaps": { "type": "number" },
+        "maxMergeHops": { "type": "number" },
+        "allowSystemMergeHelp": { "type": "boolean" },
+        "zonesJson": { "type": "string", "maxLength": 450000 },
+        "portalsJson": { "type": "string", "maxLength": 250000 },
+        "deletedZonesJson": { "type": "string", "maxLength": 40000 },
+        "deletedPortalsJson": { "type": "string", "maxLength": 40000 },
+        "systemMergedZoneKeysJson": { "type": "string", "maxLength": 16000 },
+        "zoneCount": { "type": "number" },
+        "portalCount": { "type": "number" },
+        "worldBridgeCount": { "type": "number" },
+        "systemMergedCount": { "type": "number" },
+        "homeZoneName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "name",
+        "ownerId",
+        "version",
+        "updatedAtMs",
+        "resetAtMs",
+        "locked",
+        "maxPlayers",
+        "maxWorldBridgeLinks",
+        "maxMergedMaps",
+        "maxMergeHops",
+        "allowSystemMergeHelp",
+        "zonesJson",
+        "portalsJson",
+        "deletedZonesJson",
+        "deletedPortalsJson",
+        "systemMergedZoneKeysJson",
+        "zoneCount",
+        "portalCount",
+        "worldBridgeCount",
+        "systemMergedCount",
+        "homeZoneName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LiveRoomMember": {
+      "title": "LiveRoomMember",
+      "description": "Active member presence inside a cross-server live team room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": { "type": "string", "enum": ["Sup", "DPS", "Healer", "Tank"] },
+        "activeZoneName": { "type": "string", "maxLength": 80 },
+        "lastSeenMs": { "type": "number" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "activeZoneName", "lastSeenMs", "joinedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile."
+    },
+    "/users/{userId}/expeditionRefs/{expeditionId}": {
+      "schema": { "$ref": "#/entities/UserExpeditionRef" },
+      "description": "List of expeditions joined or owned by the user."
+    },
+    "/expeditions/{expeditionId}": {
+      "schema": { "$ref": "#/entities/Expedition" },
+      "description": "Avalonian Roads expedition workspace."
+    },
+    "/expeditions/{expeditionId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ExpeditionMember" },
+      "description": "Authorized party members inside an expedition."
+    },
+    "/expeditions/{expeditionId}/zones/{zoneId}": {
+      "schema": { "$ref": "#/entities/MappedZone" },
+      "description": "Mapped Avalonian road zones inside an expedition."
+    },
+    "/expeditions/{expeditionId}/portals/{portalId}": {
+      "schema": { "$ref": "#/entities/PortalConnection" },
+      "description": "Active portal links inside an expedition."
+    },
+    "/expeditions/{expeditionId}/huntLogs/{logId}": {
+      "schema": { "$ref": "#/entities/HuntLog" },
+      "description": "Activity and Golden Chest clear logs inside an expedition."
+    },
+    "/liveRoomSettings/{settingsId}": {
+      "schema": { "$ref": "#/entities/LiveRoomSettings" },
+      "description": "Server Admin default rules for client-created live team rooms."
+    },
+    "/liveRooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/LiveRoom" },
+      "description": "Shared cross-server live team room state synced between players and Server Admin."
+    },
+    "/liveRooms/{roomCode}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/LiveRoomMember" },
+      "description": "Authorized online members inside a live team room."
+    }
+  }
+}

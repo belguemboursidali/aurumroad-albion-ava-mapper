@@ -1,0 +1,506 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAppMaster() {
+      return isVerified() && request.auth.token.email == 'ali242011@hotmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 24 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isExpeditionMember(expeditionId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/expeditions/$(expeditionId)/members/$(request.auth.uid));
+    }
+
+    function isExpeditionMemberAfter(expeditionId) {
+      return isSignedIn() && existsAfter(/databases/$(database)/documents/expeditions/$(expeditionId)/members/$(request.auth.uid));
+    }
+
+    function isExpeditionOwner(expeditionId) {
+      return isSignedIn() && get(/databases/$(database)/documents/expeditions/$(expeditionId)).data.ownerId == request.auth.uid;
+    }
+
+    function isExpeditionMaster(expeditionId) {
+      return isExpeditionOwner(expeditionId) || isAppMaster();
+    }
+
+    function isLiveRoomMember(roomCode) {
+      return isSignedIn() && exists(/databases/$(database)/documents/liveRooms/$(roomCode)/members/$(request.auth.uid));
+    }
+
+    function isValidSharedUidList(data) {
+      return !('sharedWithUids' in data) || (
+        data.sharedWithUids is list &&
+        data.sharedWithUids.size() <= 20 &&
+        (data.sharedWithUids.size() == 0 || data.sharedWithUids[0] is string)
+      );
+    }
+
+    function isSharedWithRequester(data) {
+      return 'sharedWithUids' in data &&
+        data.sharedWithUids is list &&
+        request.auth.uid in data.sharedWithUids;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt']) &&
+        isValidId(data.uid) && data.uid == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidExpeditionRef(data, expeditionId) {
+      return data.keys().hasAll(['expeditionId', 'name', 'role', 'serverRegion', 'joinedAt']) &&
+        data.keys().hasOnly(['expeditionId', 'name', 'role', 'serverRegion', 'joinedAt']) &&
+        isValidId(data.expeditionId) && data.expeditionId == expeditionId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.role in ['owner', 'scout'] &&
+        data.serverRegion in ['Americas', 'Europe', 'Asia'] &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidExpedition(data, expeditionId) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'serverRegion', 'isJoinable', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'ownerId', 'serverRegion', 'isJoinable', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == expeditionId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isValidId(data.ownerId) &&
+        data.serverRegion in ['Americas', 'Europe', 'Asia'] &&
+        data.isJoinable is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, memberId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'joinedAt', 'revealLimit', 'lastSeenMs', 'activeZoneName', 'mappedCount']) &&
+        isValidId(data.uid) && data.uid == memberId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['owner', 'scout'] &&
+        (!('revealLimit' in data) || (data.revealLimit is number && data.revealLimit >= 0 && data.revealLimit <= 10)) &&
+        (!('lastSeenMs' in data) || (data.lastSeenMs is number && data.lastSeenMs >= 0)) &&
+        (!('activeZoneName' in data) || (data.activeZoneName is string && data.activeZoneName.size() <= 80)) &&
+        (!('mappedCount' in data) || (data.mappedCount is number && data.mappedCount >= 0 && data.mappedCount <= 500)) &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidZone(data, zoneId) {
+      return data.keys().hasAll(['id', 'name', 'tier', 'zoneKind', 'chestStatus', 'chestRespawnMs', 'powerCore', 'crystalCreature', 'redsCount', 'x', 'y', 'notes', 'rotation', 'isHome', 'featuresJson', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'tier', 'zoneKind', 'chestStatus', 'chestRespawnMs', 'powerCore', 'crystalCreature', 'redsCount', 'x', 'y', 'notes', 'rotation', 'isHome', 'featuresJson', 'sharedWithUids', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == zoneId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.tier in ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'Royal', 'BZ', 'Brecilien'] &&
+        data.zoneKind in ['gold_chest', 'blue_chest', 'green_chest', 'resource', 'rest', 'portal_city', 'standard'] &&
+        data.chestStatus in ['available', 'respawning', 'contested', 'none'] &&
+        data.chestRespawnMs is number && data.chestRespawnMs >= 0 &&
+        data.powerCore in ['none', 'green', 'blue', 'purple', 'gold'] &&
+        data.crystalCreature is bool &&
+        data.redsCount is number && data.redsCount >= 0 && data.redsCount <= 99 &&
+        data.x is number && data.x >= -10000 && data.x <= 10000 &&
+        data.y is number && data.y >= -10000 && data.y <= 10000 &&
+        data.notes is string && data.notes.size() <= 280 &&
+        data.rotation is number && data.rotation >= 0 && data.rotation <= 3 &&
+        data.isHome is bool &&
+        data.featuresJson is string && data.featuresJson.size() <= 2400 &&
+        isValidSharedUidList(data) &&
+        isValidId(data.createdBy) &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortal(data, portalId) {
+      return data.keys().hasAll(['id', 'fromZoneId', 'toZoneId', 'fromHandleId', 'toHandleId', 'size', 'charges', 'maxCharges', 'expiresAtMs', 'isBidirectional', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'fromZoneId', 'toZoneId', 'fromHandleId', 'toHandleId', 'size', 'charges', 'maxCharges', 'expiresAtMs', 'isBidirectional', 'sharedWithUids', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == portalId &&
+        isValidId(data.fromZoneId) &&
+        isValidId(data.toZoneId) &&
+        data.fromZoneId != data.toZoneId &&
+        data.fromHandleId is string && data.fromHandleId.size() <= 32 &&
+        data.toHandleId is string && data.toHandleId.size() <= 32 &&
+        data.size in [2, 7, 20] &&
+        data.charges is number && data.charges >= 0 && data.charges <= 20 &&
+        data.maxCharges is number && data.maxCharges >= 2 && data.maxCharges <= 20 &&
+        data.expiresAtMs is number && data.expiresAtMs >= 0 &&
+        data.isBidirectional is bool &&
+        isValidSharedUidList(data) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHuntLog(data, logId) {
+      return data.keys().hasAll(['id', 'zoneId', 'zoneName', 'action', 'note', 'scoutName', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'zoneId', 'zoneName', 'action', 'note', 'scoutName', 'createdBy', 'createdAt']) &&
+        isValidId(data.id) && data.id == logId &&
+        isValidId(data.zoneId) &&
+        data.zoneName is string && data.zoneName.size() >= 1 && data.zoneName.size() <= 80 &&
+        data.action in ['chest_cleared', 'chest_available', 'pvp_spotted', 'portal_mapped', 'loot_logged'] &&
+        data.note is string && data.note.size() <= 240 &&
+        data.scoutName is string && data.scoutName.size() >= 1 && data.scoutName.size() <= 60 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLiveRoomSettings(data) {
+      return data.keys().hasAll(['maxPlayers', 'maxWorldBridgeLinks', 'maxMergedMaps', 'maxMergeHops', 'allowSystemMergeHelp', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['maxPlayers', 'maxWorldBridgeLinks', 'maxMergedMaps', 'maxMergeHops', 'allowSystemMergeHelp', 'updatedBy', 'updatedAt']) &&
+        data.maxPlayers is number && data.maxPlayers >= 1 && data.maxPlayers <= 500 &&
+        data.maxWorldBridgeLinks is number && data.maxWorldBridgeLinks >= 0 && data.maxWorldBridgeLinks <= 500 &&
+        data.maxMergedMaps is number && data.maxMergedMaps >= 0 && data.maxMergedMaps <= 500 &&
+        data.maxMergeHops is number && data.maxMergeHops >= 1 && data.maxMergeHops <= 100 &&
+        data.allowSystemMergeHelp is bool &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLiveRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'code', 'name', 'ownerId', 'version', 'updatedAtMs', 'resetAtMs',
+          'locked', 'maxPlayers', 'maxWorldBridgeLinks', 'maxMergedMaps', 'maxMergeHops', 'allowSystemMergeHelp',
+          'zonesJson', 'portalsJson', 'deletedZonesJson', 'deletedPortalsJson', 'systemMergedZoneKeysJson',
+          'zoneCount', 'portalCount', 'worldBridgeCount', 'systemMergedCount', 'homeZoneName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'name', 'ownerId', 'version', 'updatedAtMs', 'resetAtMs',
+          'locked', 'maxPlayers', 'maxWorldBridgeLinks', 'maxMergedMaps', 'maxMergeHops', 'allowSystemMergeHelp',
+          'zonesJson', 'portalsJson', 'deletedZonesJson', 'deletedPortalsJson', 'systemMergedZoneKeysJson',
+          'zoneCount', 'portalCount', 'worldBridgeCount', 'systemMergedCount', 'homeZoneName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidRoomCode(data.code) && data.code == roomCode &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 64 &&
+        isValidId(data.ownerId) &&
+        data.version is number && data.version >= 1 &&
+        data.updatedAtMs is number && data.updatedAtMs >= 0 &&
+        data.resetAtMs is number && data.resetAtMs >= 0 &&
+        data.locked is bool &&
+        data.maxPlayers is number && data.maxPlayers >= 1 && data.maxPlayers <= 500 &&
+        data.maxWorldBridgeLinks is number && data.maxWorldBridgeLinks >= 0 && data.maxWorldBridgeLinks <= 500 &&
+        data.maxMergedMaps is number && data.maxMergedMaps >= 0 && data.maxMergedMaps <= 500 &&
+        data.maxMergeHops is number && data.maxMergeHops >= 1 && data.maxMergeHops <= 100 &&
+        data.allowSystemMergeHelp is bool &&
+        data.zonesJson is string && data.zonesJson.size() <= 450000 &&
+        data.portalsJson is string && data.portalsJson.size() <= 250000 &&
+        data.deletedZonesJson is string && data.deletedZonesJson.size() <= 40000 &&
+        data.deletedPortalsJson is string && data.deletedPortalsJson.size() <= 40000 &&
+        data.systemMergedZoneKeysJson is string && data.systemMergedZoneKeysJson.size() <= 16000 &&
+        data.zoneCount is number && data.zoneCount >= 0 && data.zoneCount <= 600 &&
+        data.portalCount is number && data.portalCount >= 0 && data.portalCount <= 1200 &&
+        data.worldBridgeCount is number && data.worldBridgeCount >= 0 && data.worldBridgeCount <= 500 &&
+        data.systemMergedCount is number && data.systemMergedCount >= 0 && data.systemMergedCount <= 500 &&
+        data.homeZoneName is string && data.homeZoneName.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLiveRoomMember(data, memberUid) {
+      return data.keys().hasAll(['uid', 'role', 'activeZoneName', 'lastSeenMs', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'activeZoneName', 'lastSeenMs', 'joinedAt']) &&
+        isValidId(data.uid) && data.uid == memberUid &&
+        data.role in ['Sup', 'DPS', 'Healer', 'Tank'] &&
+        data.activeZoneName is string && data.activeZoneName.size() <= 80 &&
+        data.lastSeenMs is number && data.lastSeenMs >= 0 &&
+        data.joinedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email']);
+      allow delete: if false;
+
+      match /expeditionRefs/{expeditionId} {
+        allow get: if isValidId(userId) && isValidId(expeditionId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerified() && isValidId(userId) && isValidId(expeditionId) && isOwner(userId) &&
+          isValidExpeditionRef(incoming(), expeditionId) &&
+          incoming().joinedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/expeditions/$(expeditionId));
+        allow update: if isVerified() && isValidId(userId) && isValidId(expeditionId) && isOwner(userId) &&
+          isValidExpeditionRef(incoming(), expeditionId) &&
+          incoming().expeditionId == existing().expeditionId &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'serverRegion']);
+        allow delete: if isValidId(userId) && isValidId(expeditionId) && isOwner(userId);
+      }
+    }
+
+    match /expeditions/{expeditionId} {
+      allow get: if isValidId(expeditionId) && isSignedIn() &&
+        (isExpeditionMember(expeditionId) || isAppMaster() || existing().isJoinable == true);
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAppMaster());
+      allow create: if isVerified() && isValidId(expeditionId) &&
+        isValidExpedition(incoming(), expeditionId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(expeditionId) &&
+        isValidExpedition(incoming(), expeditionId) &&
+        isExpeditionMaster(expeditionId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'serverRegion', 'isJoinable', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(expeditionId) &&
+        isExpeditionMaster(expeditionId);
+
+      match /members/{memberId} {
+        allow get: if isValidId(expeditionId) && isValidId(memberId) &&
+          (isOwner(memberId) || isExpeditionMaster(expeditionId));
+        allow list: if isValidId(expeditionId) && isExpeditionMaster(expeditionId);
+        allow create: if isVerified() && isValidId(expeditionId) && isValidId(memberId) &&
+          isValidMember(incoming(), memberId) &&
+          incoming().joinedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/expeditions/$(expeditionId)) &&
+          (
+            (memberId == request.auth.uid &&
+             (getAfter(/databases/$(database)/documents/expeditions/$(expeditionId)).data.ownerId == request.auth.uid || isAppMaster())) ||
+            (memberId == request.auth.uid && incoming().role == 'scout' &&
+             (!('revealLimit' in incoming()) || incoming().revealLimit == 0) &&
+             get(/databases/$(database)/documents/expeditions/$(expeditionId)).data.isJoinable == true)
+          );
+        allow update: if isVerified() && isValidId(expeditionId) && isValidId(memberId) &&
+          isValidMember(incoming(), memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().joinedAt == existing().joinedAt &&
+          (
+            (isExpeditionMaster(expeditionId) &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['revealLimit'])) ||
+            (isOwner(memberId) && isExpeditionMember(expeditionId) &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'lastSeenMs', 'activeZoneName', 'mappedCount']))
+          );
+        allow delete: if isVerified() && isValidId(expeditionId) && isValidId(memberId) &&
+          (isOwner(memberId) || isExpeditionMaster(expeditionId));
+      }
+
+      match /zones/{zoneId} {
+        allow get: if isValidId(expeditionId) && isValidId(zoneId) &&
+          (isExpeditionMaster(expeditionId) ||
+           (isExpeditionMember(expeditionId) && (existing().createdBy == request.auth.uid || isSharedWithRequester(existing()))));
+        allow list: if isValidId(expeditionId) &&
+          (isExpeditionMaster(expeditionId) ||
+           (isExpeditionMember(expeditionId) && (resource.data.createdBy == request.auth.uid || isSharedWithRequester(resource.data))));
+        allow create: if isVerified() && isValidId(expeditionId) && isValidId(zoneId) &&
+          isValidZone(incoming(), zoneId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isExpeditionMaster(expeditionId) ||
+           (isExpeditionMemberAfter(expeditionId) && !('sharedWithUids' in incoming())));
+        allow update: if isVerified() && isValidId(expeditionId) && isValidId(zoneId) &&
+          isValidZone(incoming(), zoneId) &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isExpeditionMaster(expeditionId) &&
+             incoming().updatedBy == existing().updatedBy &&
+             (
+               (('createdBy' in existing()) &&
+                 incoming().createdBy == existing().createdBy &&
+                 incoming().diff(existing()).affectedKeys().hasOnly(['sharedWithUids', 'updatedAt'])) ||
+               (!('createdBy' in existing()) &&
+                 incoming().createdBy == existing().updatedBy &&
+                 incoming().diff(existing()).affectedKeys().hasOnly(['createdBy', 'sharedWithUids', 'updatedAt']))
+             )) ||
+            ((isExpeditionMaster(expeditionId) || (isExpeditionMember(expeditionId) && existing().createdBy == request.auth.uid)) &&
+             incoming().updatedBy == request.auth.uid &&
+             (
+               (('createdBy' in existing()) &&
+                 incoming().createdBy == existing().createdBy &&
+                 (
+                   incoming().diff(existing()).affectedKeys().hasOnly(['chestStatus', 'chestRespawnMs', 'powerCore', 'crystalCreature', 'redsCount', 'notes', 'rotation', 'isHome', 'featuresJson', 'updatedBy', 'updatedAt']) ||
+                   incoming().diff(existing()).affectedKeys().hasOnly(['x', 'y', 'updatedBy', 'updatedAt']) ||
+                   incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tier', 'zoneKind', 'chestStatus', 'chestRespawnMs', 'powerCore', 'crystalCreature', 'redsCount', 'notes', 'rotation', 'isHome', 'featuresJson', 'updatedBy', 'updatedAt'])
+                 )) ||
+               (!('createdBy' in existing()) &&
+                 incoming().createdBy == existing().updatedBy &&
+                 incoming().diff(existing()).affectedKeys().hasOnly(['createdBy', 'chestStatus', 'chestRespawnMs', 'powerCore', 'crystalCreature', 'redsCount', 'notes', 'rotation', 'isHome', 'featuresJson', 'x', 'y', 'updatedBy', 'updatedAt']))
+             ))
+          );
+        allow delete: if isVerified() && isValidId(expeditionId) && isValidId(zoneId) &&
+          (isExpeditionMaster(expeditionId) || (isExpeditionMember(expeditionId) && existing().createdBy == request.auth.uid));
+      }
+
+      match /portals/{portalId} {
+        allow get: if isValidId(expeditionId) && isValidId(portalId) &&
+          (isExpeditionMaster(expeditionId) ||
+           (isExpeditionMember(expeditionId) && (existing().createdBy == request.auth.uid || isSharedWithRequester(existing()))));
+        allow list: if isValidId(expeditionId) &&
+          (isExpeditionMaster(expeditionId) ||
+           (isExpeditionMember(expeditionId) && (resource.data.createdBy == request.auth.uid || isSharedWithRequester(resource.data))));
+        allow create: if isVerified() && isValidId(expeditionId) && isValidId(portalId) &&
+          isValidPortal(incoming(), portalId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/expeditions/$(expeditionId)/zones/$(incoming().fromZoneId)) &&
+          existsAfter(/databases/$(database)/documents/expeditions/$(expeditionId)/zones/$(incoming().toZoneId)) &&
+          (
+            isExpeditionMaster(expeditionId) ||
+            (
+              isExpeditionMemberAfter(expeditionId) &&
+              !('sharedWithUids' in incoming()) &&
+              getAfter(/databases/$(database)/documents/expeditions/$(expeditionId)/zones/$(incoming().fromZoneId)).data.createdBy == request.auth.uid &&
+              getAfter(/databases/$(database)/documents/expeditions/$(expeditionId)/zones/$(incoming().toZoneId)).data.createdBy == request.auth.uid
+            )
+          );
+        allow update: if isVerified() && isValidId(expeditionId) && isValidId(portalId) &&
+          isValidPortal(incoming(), portalId) &&
+          incoming().id == existing().id &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isExpeditionMaster(expeditionId) &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['sharedWithUids', 'updatedAt'])) ||
+            ((isExpeditionMaster(expeditionId) || (isExpeditionMember(expeditionId) && existing().createdBy == request.auth.uid)) &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['fromHandleId', 'toHandleId', 'size', 'charges', 'maxCharges', 'expiresAtMs', 'isBidirectional', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(expeditionId) && isValidId(portalId) &&
+          (isExpeditionMaster(expeditionId) || (isExpeditionMember(expeditionId) && existing().createdBy == request.auth.uid));
+      }
+
+      match /huntLogs/{logId} {
+        allow get: if isValidId(expeditionId) && isValidId(logId) &&
+          (isExpeditionMaster(expeditionId) || (isExpeditionMember(expeditionId) && existing().createdBy == request.auth.uid));
+        allow list: if isValidId(expeditionId) &&
+          (isExpeditionMaster(expeditionId) || (isExpeditionMember(expeditionId) && resource.data.createdBy == request.auth.uid));
+        allow create: if isVerified() && isValidId(expeditionId) && isValidId(logId) &&
+          isValidHuntLog(incoming(), logId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/expeditions/$(expeditionId)/zones/$(incoming().zoneId)) &&
+          (
+            isExpeditionMaster(expeditionId) ||
+            (
+              isExpeditionMemberAfter(expeditionId) &&
+              getAfter(/databases/$(database)/documents/expeditions/$(expeditionId)/zones/$(incoming().zoneId)).data.createdBy == request.auth.uid
+            )
+          );
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(expeditionId) && isValidId(logId) &&
+          (isExpeditionMaster(expeditionId) || existing().createdBy == request.auth.uid);
+      }
+    }
+
+    match /liveRoomSettings/{settingsId} {
+      allow get: if isValidId(settingsId) && isSignedIn() && settingsId == 'default';
+      allow list: if false;
+      allow create: if isAppMaster() && isValidId(settingsId) && settingsId == 'default' &&
+        isValidLiveRoomSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isAppMaster() && isValidId(settingsId) && settingsId == 'default' &&
+        isValidLiveRoomSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /liveRooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode) && isSignedIn() &&
+        (isLiveRoomMember(roomCode) || isAppMaster() || existing().locked == false);
+      allow list: if isSignedIn() && (isAppMaster() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified() && isValidRoomCode(roomCode) &&
+        isValidLiveRoom(incoming(), roomCode) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/liveRooms/$(roomCode)/members/$(request.auth.uid));
+      allow update: if isVerified() && isValidRoomCode(roomCode) &&
+        isValidLiveRoom(incoming(), roomCode) &&
+        incoming().code == existing().code &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAppMaster() &&
+           incoming().diff(existing()).affectedKeys().hasOnly([
+             'locked', 'maxPlayers', 'maxWorldBridgeLinks', 'maxMergedMaps', 'maxMergeHops', 'allowSystemMergeHelp',
+             'zonesJson', 'portalsJson', 'deletedZonesJson', 'deletedPortalsJson', 'systemMergedZoneKeysJson',
+             'zoneCount', 'portalCount', 'worldBridgeCount', 'systemMergedCount', 'homeZoneName',
+             'version', 'updatedAtMs', 'resetAtMs', 'updatedAt'
+           ])) ||
+          (isLiveRoomMember(roomCode) &&
+           incoming().diff(existing()).affectedKeys().hasOnly([
+             'zonesJson', 'portalsJson', 'deletedZonesJson', 'deletedPortalsJson',
+             'zoneCount', 'portalCount', 'worldBridgeCount', 'homeZoneName',
+             'version', 'updatedAtMs', 'updatedAt'
+           ]))
+        );
+      allow delete: if isVerified() && isValidRoomCode(roomCode) &&
+        (isAppMaster() || existing().ownerId == request.auth.uid);
+
+      match /members/{memberUid} {
+        allow get: if isValidRoomCode(roomCode) && isValidId(memberUid) &&
+          (isOwner(memberUid) || isLiveRoomMember(roomCode) || isAppMaster());
+        allow list: if isValidRoomCode(roomCode) &&
+          (isLiveRoomMember(roomCode) || isAppMaster());
+        allow create: if isVerified() && isValidRoomCode(roomCode) && isValidId(memberUid) &&
+          isValidLiveRoomMember(incoming(), memberUid) &&
+          memberUid == request.auth.uid &&
+          incoming().joinedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/liveRooms/$(roomCode)) &&
+          (
+            isAppMaster() ||
+            getAfter(/databases/$(database)/documents/liveRooms/$(roomCode)).data.ownerId == request.auth.uid ||
+            get(/databases/$(database)/documents/liveRooms/$(roomCode)).data.locked == false
+          );
+        allow update: if isVerified() && isValidRoomCode(roomCode) && isValidId(memberUid) &&
+          isValidLiveRoomMember(incoming(), memberUid) &&
+          memberUid == request.auth.uid &&
+          isLiveRoomMember(roomCode) &&
+          incoming().uid == existing().uid &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'activeZoneName', 'lastSeenMs']);
+        allow delete: if isVerified() && isValidRoomCode(roomCode) && isValidId(memberUid) &&
+          (isOwner(memberUid) || isAppMaster());
+      }
+    }
+  }
+}

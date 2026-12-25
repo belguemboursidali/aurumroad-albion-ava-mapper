@@ -1,0 +1,6 @@
+{
+  "name": "AurumRoad",
+  "description": "Avalonian Roads Golden Chest finder, Ava name decoder, interactive portal mapper, and respawn timer tracker for Albion Online Ava Hunters.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
