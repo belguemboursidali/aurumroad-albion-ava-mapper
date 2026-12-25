@@ -8,6 +8,7 @@ import {
   History,
   Link2,
   Lock,
+  LogOut,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -861,6 +862,17 @@ export const ServerRoomsPanel: React.FC<ServerRoomsPanelProps> = ({
                 <Terminal className="w-3.5 h-3.5" />
                 Logs
               </button>
+              {onAdminSignedOut && (
+                <button
+                  type="button"
+                  onClick={onAdminSignedOut}
+                  className="px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900/80 border border-rose-500/40 text-xs font-bold text-rose-100 flex items-center gap-1 whitespace-nowrap"
+                  title="Sign out of Server Admin and return to the room lobby"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-rose-300" />
+                  Sign Out
+                </button>
+              )}
             </>
           )}
           {!embedded && (

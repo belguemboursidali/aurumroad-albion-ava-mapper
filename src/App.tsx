@@ -387,26 +387,33 @@ function computeDirectionalPlacement(
 function AlbionRoadsCanvasApp() {
   const [urlRoomMeta] = useState<{
     isDevAdminHost: boolean;
+    canAttemptAdminAuth: boolean;
     forceRoomMode: boolean;
     initialCode: string;
   }>(() => {
     if (typeof window === 'undefined') {
-      return { isDevAdminHost: false, forceRoomMode: true, initialCode: '' };
+      return {
+        isDevAdminHost: false,
+        canAttemptAdminAuth: false,
+        forceRoomMode: true,
+        initialCode: '',
+      };
     }
     const sp = new URLSearchParams(window.location.search);
     const code = (sp.get('room') ?? sp.get('code') ?? '').trim().toUpperCase();
     const host = window.location.hostname.toLowerCase();
+    const isPublicSharedPreview = host.startsWith('ais-pre-');
     const isDevAdminHost =
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host.startsWith('ais-dev-');
-    const explicitRoom =
-      window.location.pathname.toLowerCase() === '/room' ||
-      sp.get('mode')?.toLowerCase() === 'room' ||
-      Boolean(code);
+      !isPublicSharedPreview &&
+      (host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host.startsWith('ais-dev-'));
+    const isInviteLink =
+      window.location.pathname.toLowerCase() === '/room' || Boolean(code);
     return {
       isDevAdminHost,
-      forceRoomMode: !isDevAdminHost || explicitRoom,
+      canAttemptAdminAuth: !isPublicSharedPreview && !isInviteLink,
+      forceRoomMode: isPublicSharedPreview || isInviteLink,
       initialCode: code,
     };
   });
@@ -1682,7 +1689,7 @@ function AlbionRoadsCanvasApp() {
         // Public ais-pre-* hosts never call any /api/rooms/admin/* endpoint, and failed
         // attempts return the exact same generic room-not-found message with zero hints.
         if (
-          urlRoomMeta.isDevAdminHost &&
+          urlRoomMeta.canAttemptAdminAuth &&
           !urlRoomMeta.forceRoomMode &&
           !looksLikeRoomCode &&
           trimmed.length >= 12
@@ -1728,7 +1735,9 @@ function AlbionRoadsCanvasApp() {
                     const authData = (await authRes.json()) as { token?: string };
                     if (authData.token) {
                       setRoomLockUntilMs(0);
-                      saveAdminToken(authData.token);
+                      if (urlRoomMeta.isDevAdminHost) {
+                        saveAdminToken(authData.token);
+                      }
                       adminTokenRef.current = authData.token;
                       setAdminToken(authData.token);
                       setRoomState(null);
@@ -1823,7 +1832,7 @@ function AlbionRoadsCanvasApp() {
         setRoomBusy(false);
       }
     },
-    [applyAuthoritativeRoomState, firebaseUser, handleChangeRoomRole, urlRoomMeta.forceRoomMode, urlRoomMeta.isDevAdminHost]
+    [applyAuthoritativeRoomState, firebaseUser, handleChangeRoomRole, urlRoomMeta.canAttemptAdminAuth, urlRoomMeta.forceRoomMode, urlRoomMeta.isDevAdminHost]
   );
 
   const activeRoomCode = roomState?.code ?? '';
@@ -1868,7 +1877,7 @@ function AlbionRoadsCanvasApp() {
     lastSeenRoomMergedCountRef.current = 0;
     lastPushedRoomSigRef.current = '';
     try {
-      window.history.replaceState(null, '', '/?mode=room');
+      window.history.replaceState(null, '', '/');
     } catch {
       // Ignore history restrictions
     }

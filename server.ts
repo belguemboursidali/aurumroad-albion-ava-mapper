@@ -761,8 +761,9 @@ function checkRateLimit(key: string, maxHits: number, windowMs: number): boolean
 }
 
 function getClientIpKey(req: express.Request): string {
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return (fwd || req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+  const raw = String(req.ip || req.socket.remoteAddress || 'unknown').trim();
+  const normalized = raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+  return (normalized || 'unknown').slice(0, 64);
 }
 
 const LIVE_LOCKOUTS_FILE = resolvePersistentFile(
@@ -1997,12 +1998,31 @@ const roomSweepTimer = setInterval(() => {
 }, 15_000);
 roomSweepTimer.unref?.();
 
+const ENV_ADMIN_SALT = crypto.randomBytes(16);
+let cachedEnvAdminPasscode = '';
+let cachedEnvAdminDigest: Buffer | null = null;
+
+function getConfiguredAdminPasscode(): string {
+  const raw = String(process.env.ADMIN_PASSCODE ?? '').trim();
+  return raw.length >= 12 && raw.length <= 1024 ? raw : '';
+}
+
 function hashAdminPassword(password: string, saltHex: string): string {
   return crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), 64).toString('hex');
 }
 
 function verifyAdminPassword(password: string): boolean {
-  if (!password || !roomsStore.adminAuth) return false;
+  if (!password) return false;
+  const envPasscode = getConfiguredAdminPasscode();
+  if (envPasscode) {
+    if (!cachedEnvAdminDigest || cachedEnvAdminPasscode !== envPasscode) {
+      cachedEnvAdminPasscode = envPasscode;
+      cachedEnvAdminDigest = crypto.scryptSync(envPasscode, ENV_ADMIN_SALT, 64);
+    }
+    const providedDigest = crypto.scryptSync(password, ENV_ADMIN_SALT, 64);
+    return crypto.timingSafeEqual(providedDigest, cachedEnvAdminDigest);
+  }
+  if (!roomsStore.adminAuth) return false;
   const derived = Buffer.from(hashAdminPassword(password, roomsStore.adminAuth.saltHex), 'hex');
   const stored = Buffer.from(roomsStore.adminAuth.hashHex, 'hex');
   if (derived.length !== stored.length) return false;
@@ -2053,7 +2073,7 @@ function getRoomAdminAuthStatus(req: express.Request, isDevHost = false) {
   if (DEV_HOST_ADMIN_PASSWORD_BYPASS && isDevHost) {
     return { configured: true, claimed: true, authenticated: true, devBypass: true };
   }
-  const claimed = Boolean(roomsStore.adminAuth);
+  const claimed = Boolean(getConfiguredAdminPasscode()) || Boolean(roomsStore.adminAuth);
   const configured = claimed;
   const token = extractBearerToken(req);
   const authenticated = isValidAdminToken(token);
@@ -2556,11 +2576,55 @@ function tryAutoExpandRoomFromServer(room: RoomRecord): RoomHelpExpansionResult 
 async function createServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', true);
-  app.use((_req, res, next) => {
+  app.set('trust proxy', isProduction ? 1 : true);
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    if (isProduction) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+      res.setHeader(
+        'Content-Security-Policy',
+        [
+          "default-src 'self'",
+          "script-src 'self' https://apis.google.com https://www.gstatic.com",
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+          "font-src 'self' https://fonts.gstatic.com data:",
+          "img-src 'self' data: blob: https:",
+          "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com wss://*.firebaseio.com",
+          "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
+          "object-src 'none'",
+          "base-uri 'self'",
+          "form-action 'self'",
+          "frame-ancestors 'self' https://*.google.com https://*.ai.studio",
+        ].join('; ')
+      );
+    }
+    if (
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
+      (req.path.startsWith('/api/rooms/admin/') || req.path.startsWith('/api/mirror/'))
+    ) {
+      const origin = String(req.headers.origin ?? '').trim();
+      if (origin) {
+        let originHost = '';
+        try {
+          originHost = normalizeHostCandidate(new URL(origin).host);
+        } catch {
+          originHost = '';
+        }
+        const effectiveHost = normalizeHostCandidate(
+          String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0] ?? ''
+        );
+        if (!originHost || !effectiveHost || originHost !== effectiveHost) {
+          recordServerLog('warn', 'security', `Blocked cross-origin admin mutation ${req.method} ${req.path}.`);
+          res.status(403).json({ error: 'Forbidden.' });
+          return;
+        }
+      }
+    }
     next();
   });
   app.use(express.json({ limit: '2mb' }));
@@ -2580,26 +2644,45 @@ async function createServer() {
     });
   });
 
+  function normalizeHostCandidate(raw: string): string {
+    const trimmed = String(raw || '').trim().toLowerCase();
+    if (!trimmed) return '';
+    const withoutScheme = trimmed.replace(/^https?:\/\//, '').split('/')[0] ?? '';
+    return withoutScheme.split(':')[0]?.trim() ?? '';
+  }
+
+  function getAllowedAdminHosts(): Set<string> {
+    const allowed = new Set<string>();
+    const envHosts = String(process.env.ADMIN_ALLOWED_HOST ?? '').split(',');
+    for (const part of envHosts) {
+      const normalized = normalizeHostCandidate(part);
+      if (normalized && !normalized.startsWith('ais-pre-')) {
+        allowed.add(normalized);
+      }
+    }
+    const renderHost = normalizeHostCandidate(String(process.env.RENDER_EXTERNAL_HOSTNAME ?? ''));
+    if (renderHost && !renderHost.startsWith('ais-pre-')) {
+      allowed.add(renderHost);
+    }
+    return allowed;
+  }
+
   function isDevAdminHostRequest(req: express.Request): boolean {
-    const fwdHost = String(req.headers['x-forwarded-host'] || '')
-      .split(',')[0]
-      .trim()
-      .toLowerCase()
-      .split(':')[0];
-    const reqHost = String(req.headers.host || '')
-      .split(',')[0]
-      .trim()
-      .toLowerCase()
-      .split(':')[0];
+    const fwdHost = normalizeHostCandidate(String(req.headers['x-forwarded-host'] || '').split(',')[0] ?? '');
+    const reqHost = normalizeHostCandidate(String(req.headers.host || '').split(',')[0] ?? '');
     if (fwdHost && fwdHost.startsWith('ais-pre-')) return false;
     if (reqHost && reqHost.startsWith('ais-pre-')) return false;
     const effective = fwdHost || reqHost;
     if (!effective) return false;
-    return (
-      effective === 'localhost' ||
-      effective === '127.0.0.1' ||
-      effective.startsWith('ais-dev-')
-    );
+    if (effective === 'localhost' || effective === '127.0.0.1') {
+      const sockAddr = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+      const isLoopbackReq = reqHost === 'localhost' || reqHost === '127.0.0.1';
+      return isLoopbackReq || sockAddr === '127.0.0.1' || sockAddr === '::1';
+    }
+    if (effective.startsWith('ais-dev-')) {
+      return true;
+    }
+    return getAllowedAdminHosts().has(effective);
   }
 
   function requireDevAdminHostOnly(req: express.Request, res: express.Response): boolean {
@@ -3104,7 +3187,7 @@ async function createServer() {
       res.status(429).json({ error: 'Too many attempts. Please wait a minute and try again.' });
       return;
     }
-    if (roomsStore.adminAuth) {
+    if (getConfiguredAdminPasscode() || roomsStore.adminAuth) {
       const fail = recordBadSecurityAttempt('admin-auth', req, 'Duplicate admin claim');
       if (fail.triggeredLock) {
         sendLockoutResponse(res, fail.retryAfterSec, fail.lockedUntilMs, fail.strikes);
@@ -3148,6 +3231,11 @@ async function createServer() {
     if (!checkRateLimit(ipKey, 10, 60_000)) {
       recordServerLog('warn', 'auth', 'Rate-limited admin login attempt.');
       res.status(429).json({ error: 'Too many attempts. Please wait a minute and try again.' });
+      return;
+    }
+    if (!checkRateLimit('admin-login-global-attempts', 30, 10 * 60_000)) {
+      recordServerLog('warn', 'auth', 'Global admin login rate limit triggered.');
+      res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
       return;
     }
     const password = String((req.body as { password?: unknown } | undefined)?.password ?? '');
@@ -4376,6 +4464,10 @@ async function createServer() {
   });
 
   app.post('/api/ava-intel', async (req, res) => {
+    if (!checkRateLimit(`ava-intel:${getClientIpKey(req)}`, 10, 60_000)) {
+      res.status(429).json({ error: 'Too many requests. Please wait a minute and try again.' });
+      return;
+    }
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
@@ -4415,12 +4507,19 @@ async function createServer() {
       return;
     }
 
-    const huntFilter = body.huntFilter ?? 'gold';
-    const resourceFilter = body.resourceFilter ?? 'all';
-    const skipHostiles = body.skipHostiles ?? true;
+    const safeZones = Array.isArray(body.zones) ? body.zones.slice(0, 80) : [];
+    const safePortals = Array.isArray(body.portals) ? body.portals.slice(0, 120) : [];
+    const allowedHunts = new Set(['gold', 'green', 'gathering', 'all']);
+    const allowedResources = new Set(['all', 'fiber', 'ore', 'hide', 'wood', 'stone']);
+    const huntFilter = allowedHunts.has(String(body.huntFilter)) ? (body.huntFilter ?? 'gold') : 'gold';
+    const resourceFilter = allowedResources.has(String(body.resourceFilter))
+      ? (body.resourceFilter ?? 'all')
+      : 'all';
+    const skipHostiles = Boolean(body.skipHostiles ?? true);
+    const focusZoneName = String(body.focusZoneName ?? '').trim().slice(0, 100);
 
     const referencedDbEntries: ServerMapEntry[] = [];
-    const searchPool = [question, body.focusZoneName ?? '', ...(body.zones ?? []).map((z) => z.name)]
+    const searchPool = [question, focusZoneName, ...safeZones.map((z) => String(z?.name ?? '').slice(0, 80))]
       .join(' ')
       .toLowerCase();
 
@@ -4431,26 +4530,27 @@ async function createServer() {
       }
     }
 
-    const zonesContext = (body.zones ?? []).slice(0, 40).map((z) => {
-      const db = mapByNameLower.get(z.name.toLowerCase());
+    const zonesContext = safeZones.slice(0, 40).map((z) => {
+      const zName = String(z?.name ?? '').trim().slice(0, 80);
+      const db = mapByNameLower.get(zName.toLowerCase());
       return {
-        name: z.name,
-        tier: z.tier,
-        kind: z.zoneKind,
+        name: zName,
+        tier: String(z?.tier ?? '').slice(0, 12),
+        kind: String(z?.zoneKind ?? '').slice(0, 24),
         lore: db?.roadConnectionType ?? db?.mapType ?? 'roads',
         counts: db?.counts ?? null,
-        chest: z.chestStatus,
-        respawnMins: z.chestRespawnMins ?? 0,
-        pvpHostiles: z.redsCount ?? 0,
-        home: Boolean(z.isHome),
+        chest: String(z?.chestStatus ?? '').slice(0, 24),
+        respawnMins: Number(z?.chestRespawnMins ?? 0) || 0,
+        pvpHostiles: Number(z?.redsCount ?? 0) || 0,
+        home: Boolean(z?.isHome),
       };
     });
 
-    const portalsContext = (body.portals ?? []).slice(0, 60).map((p) => ({
-      link: `${p.fromName} <-> ${p.toName}`,
-      slots: p.size,
-      charges: p.charges,
-      minsLeft: p.minsLeft,
+    const portalsContext = safePortals.slice(0, 60).map((p) => ({
+      link: `${String(p?.fromName ?? '').slice(0, 80)} <-> ${String(p?.toName ?? '').slice(0, 80)}`,
+      slots: Number(p?.size ?? 0) || 0,
+      charges: Number(p?.charges ?? 0) || 0,
+      minsLeft: Number(p?.minsLeft ?? 0) || 0,
     }));
 
     const filterDirective =
