@@ -42,6 +42,7 @@ interface ZoneNodeProps {
   zone: MappedZone;
   huntFilter: HuntFilterMode;
   resourceFilter: GatheringFilterResource;
+  clearAllMode?: boolean;
   showLocalTime?: boolean;
   isRouteEnd: boolean;
   isPlotRouteMode: boolean;
@@ -95,6 +96,7 @@ export const ZoneNode: React.FC<ZoneNodeProps> = memo(({
   zone,
   huntFilter,
   resourceFilter,
+  clearAllMode = false,
   showLocalTime = false,
   isRouteEnd,
   isPlotRouteMode,
@@ -743,15 +745,67 @@ export const ZoneNode: React.FC<ZoneNodeProps> = memo(({
 
           {huntFilter === 'gathering' && gatheringChips.length > 0 && (
             <div className="flex flex-wrap items-center justify-center gap-1 mt-0.5 pointer-events-auto">
-              {gatheringChips.slice(0, 4).map((g) => (
-                <span
-                  key={g.key}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/50 text-teal-100 text-[10px] font-bold whitespace-nowrap shadow-sm"
-                >
-                  <ResourceIcon type={g.type} className="w-3 h-3 shrink-0" />
-                  <span>×{g.count}</span>
-                </span>
-              ))}
+              {gatheringChips.slice(0, 4).map((g) => {
+                const isCleared = Number(features.clearedResources?.[g.type] ?? 0) > 0;
+                return (
+                  <button
+                    key={g.key}
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const now = Date.now();
+                      const nextCleared = { ...(features.clearedResources ?? {}) };
+                      if (clearAllMode) {
+                        for (const chip of gatheringChips) {
+                          if (isCleared) delete nextCleared[chip.type];
+                          else nextCleared[chip.type] = now;
+                        }
+                      } else if (isCleared) {
+                        delete nextCleared[g.type];
+                      } else {
+                        nextCleared[g.type] = now;
+                      }
+                      void onSaveZone(zone.id, {
+                        chestStatus: zone.chestStatus,
+                        respawnMins: 0,
+                        chestRespawnMsOverride: zone.chestRespawnMs,
+                        powerCore: zone.powerCore,
+                        crystalCreature: zone.crystalCreature,
+                        redsCount: zone.redsCount,
+                        notes: zone.notes,
+                        rotation: zone.rotation,
+                        isHome: zone.isHome,
+                        features: {
+                          ...features,
+                          clearedResources: nextCleared,
+                          lastUpdatedAt: now,
+                        },
+                      });
+                    }}
+                    title={
+                      clearAllMode
+                        ? isCleared
+                          ? `Undo all resources on ${zone.name}`
+                          : `Clear all resources on ${zone.name} at once`
+                        : isCleared
+                        ? `${g.label} cleared — click to undo`
+                        : `Click to mark ${g.label} cleared`
+                    }
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap shadow-sm transition-colors ${
+                      isCleared
+                        ? 'bg-slate-800/80 border-slate-600/70 text-slate-400 line-through'
+                        : 'bg-teal-500/20 border-teal-400/50 text-teal-100 hover:bg-teal-500/35'
+                    }`}
+                  >
+                    <ResourceIcon
+                      type={g.type}
+                      className={`w-3 h-3 shrink-0 ${isCleared ? 'opacity-40' : ''}`}
+                    />
+                    <span>×{g.count}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -897,27 +951,57 @@ export const ZoneNode: React.FC<ZoneNodeProps> = memo(({
             )}
           </button>
 
-          {/* 1-Click "Cleared Now" Button for Next Untimed Chest */}
-          {showChestTimerBtn && chestSummary.firstUntimedSlot && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                const slot = chestSummary.firstUntimedSlot;
-                if (!slot) return;
-                handleMarkChestSlotCleared(slot.id, slot.kind, slot.label);
-              }}
-              title={`Mark ${chestSummary.firstUntimedSlot.label} cleared now (${CHEST_RESPAWN_SPECS[chestSummary.firstUntimedSlot.kind].windowLabel})`}
-              className="h-8 px-2 rounded-md flex items-center gap-1 bg-amber-500/25 hover:bg-amber-500/45 border border-amber-400/80 text-amber-100 text-[10px] font-mono font-bold shadow transition-colors whitespace-nowrap"
-            >
-              <span>✓</span>
-              <span>
-                {chestSummary.totalChests > 1
-                  ? chestSummary.firstUntimedSlot.id.toUpperCase()
-                  : 'Clear'}
-              </span>
-            </button>
-          )}
+          {/* 1-Click Clear / Clear All Button (controlled by Clear All at Once ON/OFF toggle) */}
+          {showChestTimerBtn && chestSummary.firstUntimedSlot && (() => {
+            const untimedSlots = chestSummary.slots.filter((s) => !s.entry);
+            const willClearAll = clearAllMode && untimedSlots.length > 1;
+            return (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (clearAllMode && untimedSlots.length > 1) {
+                    const now = Date.now();
+                    const existing = features.chestTimers ?? [];
+                    const dropIds = new Set(untimedSlots.map((s) => s.id));
+                    const nextEntries: ChestTimerEntry[] = [
+                      ...existing.filter((entry) => !dropIds.has(entry.id)),
+                      ...untimedSlots.map((s) => ({
+                        id: s.id,
+                        kind: s.kind,
+                        label: s.label,
+                        clearedAtMs: now,
+                      })),
+                    ];
+                    applyChestEntriesUpdate(nextEntries, 'chest_cleared');
+                  } else {
+                    const slot = chestSummary.firstUntimedSlot;
+                    if (!slot) return;
+                    handleMarkChestSlotCleared(slot.id, slot.kind, slot.label);
+                  }
+                }}
+                title={
+                  willClearAll
+                    ? `Clear all ${untimedSlots.length} chests on ${zone.name} and start respawn timers together`
+                    : `Mark ${chestSummary.firstUntimedSlot.label} cleared now (${CHEST_RESPAWN_SPECS[chestSummary.firstUntimedSlot.kind].windowLabel})`
+                }
+                className={`h-8 px-2 rounded-md flex items-center gap-1 border text-[10px] font-mono font-bold shadow transition-colors whitespace-nowrap ${
+                  willClearAll
+                    ? 'bg-amber-400 hover:bg-amber-300 border-amber-200 text-slate-950'
+                    : 'bg-amber-500/25 hover:bg-amber-500/45 border-amber-400/80 text-amber-100'
+                }`}
+              >
+                <span>✓</span>
+                <span>
+                  {willClearAll
+                    ? `All (${untimedSlots.length})`
+                    : chestSummary.totalChests > 1
+                    ? chestSummary.firstUntimedSlot.id.toUpperCase()
+                    : 'Clear'}
+                </span>
+              </button>
+            );
+          })()}
 
           {/* 1-Click Group Home toggle on Hideout / staging / non-chest roads */}
           {!showChestTimerBtn && (

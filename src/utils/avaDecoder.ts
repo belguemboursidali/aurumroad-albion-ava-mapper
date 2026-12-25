@@ -913,6 +913,239 @@ export function findBestRouteForFilter(
   };
 }
 
+export type SafeExitKind = 'city' | 'blue' | 'yellow';
+
+const ROYAL_OR_PORTAL_CITY_RE =
+  /^(brecilien|caerleon|lymhurst|bridgewatch|martlock|thetford|fort sterling)(\s+portal)?$/i;
+
+/**
+ * Classifies whether a mapped zone is a safe exit (City / Outland Portal City,
+ * Yellow Zone, or Blue Zone). Cities are checked before royalBlue so Royal
+ * Cities like Lymhurst or Martlock report as 'city' rather than 'blue'.
+ */
+export function classifySafeExit(zone: MappedZone): SafeExitKind | null {
+  const db = lookupAlbionMap(zone.name);
+  if (
+    zone.zoneKind === 'portal_city' ||
+    zone.tier === 'Brecilien' ||
+    db?.mapType === 'other' ||
+    ROYAL_OR_PORTAL_CITY_RE.test(zone.name.trim())
+  ) {
+    return 'city';
+  }
+  if (db?.mapType === 'royalYellow') return 'yellow';
+  if (db?.mapType === 'royalBlue') return 'blue';
+  return null;
+}
+
+/**
+ * Computes minimum portal hop counts from a starting zone across active,
+ * non-expired portals (used to rank exits closest-first in the Exits drawer).
+ */
+export function computeZoneHopsFromStart(
+  zones: MappedZone[],
+  portals: PortalConnection[],
+  fromZoneId: string,
+  nowMs: number,
+  skipHostiles = false
+): Map<string, number> {
+  const zoneMap = new Map(zones.map((z) => [z.id, z]));
+  const hops = new Map<string, number>();
+  if (!zoneMap.has(fromZoneId)) return hops;
+
+  const adj = new Map<string, string[]>();
+  for (const p of portals) {
+    if (!isWorldPortal(p) && (p.expiresAtMs <= nowMs || p.charges <= 0)) continue;
+    if (!zoneMap.has(p.fromZoneId) || !zoneMap.has(p.toZoneId)) continue;
+    const fwd = adj.get(p.fromZoneId) ?? [];
+    fwd.push(p.toZoneId);
+    adj.set(p.fromZoneId, fwd);
+    if (p.isBidirectional) {
+      const rev = adj.get(p.toZoneId) ?? [];
+      rev.push(p.fromZoneId);
+      adj.set(p.toZoneId, rev);
+    }
+  }
+
+  const queue: string[] = [fromZoneId];
+  hops.set(fromZoneId, 0);
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const curHops = hops.get(cur) ?? 0;
+    for (const nextId of adj.get(cur) ?? []) {
+      if (hops.has(nextId)) continue;
+      const nextZone = zoneMap.get(nextId);
+      if (!nextZone) continue;
+      if (skipHostiles && (getActiveRedsCount(nextZone, nowMs) > 0 || isZoneActivelyContested(nextZone, nowMs))) {
+        continue;
+      }
+      hops.set(nextId, curHops + 1);
+      queue.push(nextId);
+    }
+  }
+  return hops;
+}
+
+/**
+ * Finds the shortest safe exit path from the player's current zone to the
+ * nearest City (Royal / Brecilien / Portal Town), Yellow Zone, or Blue Zone.
+ */
+export function findNearestSafeExit(
+  zones: MappedZone[],
+  portals: PortalConnection[],
+  fromZoneId: string,
+  mode: 'any' | SafeExitKind,
+  skipHostiles: boolean,
+  nowMs: number
+): PathResult & { exitKind?: SafeExitKind } {
+  const zoneMap = new Map(zones.map((z) => [z.id, z]));
+  if (!zoneMap.has(fromZoneId)) {
+    return {
+      found: false,
+      targetZone: null,
+      steps: [],
+      totalHops: 0,
+      bottleneckSize: null,
+      soonestExpiryMs: null,
+      reason: 'Set your current map (Me) or select a zone first.',
+    };
+  }
+
+  const adj = new Map<string, Array<{ nextId: string; portal: PortalConnection }>>();
+  for (const p of portals) {
+    if (!isWorldPortal(p) && (p.expiresAtMs <= nowMs || p.charges <= 0)) continue;
+    if (!zoneMap.has(p.fromZoneId) || !zoneMap.has(p.toZoneId)) continue;
+    const fwd = adj.get(p.fromZoneId) ?? [];
+    fwd.push({ nextId: p.toZoneId, portal: p });
+    adj.set(p.fromZoneId, fwd);
+    if (p.isBidirectional) {
+      const rev = adj.get(p.toZoneId) ?? [];
+      rev.push({ nextId: p.fromZoneId, portal: p });
+      adj.set(p.toZoneId, rev);
+    }
+  }
+
+  const dist = new Map<string, number>([[fromZoneId, 0]]);
+  const parent = new Map<string, { prevId: string; portal: PortalConnection }>();
+  const unvisited = new Set<string>([fromZoneId]);
+
+  while (unvisited.size > 0) {
+    let currentId = '';
+    let bestCost = Infinity;
+    for (const id of unvisited) {
+      const c = dist.get(id) ?? Infinity;
+      if (c < bestCost) {
+        bestCost = c;
+        currentId = id;
+      }
+    }
+    if (!currentId) break;
+    unvisited.delete(currentId);
+
+    for (const edge of adj.get(currentId) ?? []) {
+      const nextZone = zoneMap.get(edge.nextId);
+      if (!nextZone) continue;
+      const reds = getActiveRedsCount(nextZone, nowMs);
+      if (skipHostiles && (reds > 0 || isZoneActivelyContested(nextZone, nowMs))) continue;
+      const expiringSoon = isWorldPortal(edge.portal)
+        ? 0
+        : edge.portal.expiresAtMs - nowMs < 30 * 60000
+        ? 0.25
+        : 0;
+      const redsPenalty = reds > 0 ? 0.65 : 0;
+      const altCost = bestCost + 1 + redsPenalty + expiringSoon;
+      if (altCost < (dist.get(edge.nextId) ?? Infinity)) {
+        dist.set(edge.nextId, altCost);
+        parent.set(edge.nextId, { prevId: currentId, portal: edge.portal });
+        unvisited.add(edge.nextId);
+      }
+    }
+  }
+
+  let bestTarget: MappedZone | null = null;
+  let bestKind: SafeExitKind | undefined;
+  let bestCost = Infinity;
+
+  for (const [zId, cost] of dist.entries()) {
+    if (zId === fromZoneId) continue;
+    const z = zoneMap.get(zId);
+    if (!z) continue;
+    const kind = classifySafeExit(z);
+    if (!kind) continue;
+    if (mode !== 'any' && kind !== mode) continue;
+
+    // Slight tie-breaker preferring City > Yellow > Blue at equal hop cost
+    const tieBonus = mode === 'any' ? (kind === 'city' ? -0.05 : kind === 'yellow' ? -0.02 : 0) : 0;
+    const effective = cost + tieBonus;
+    if (effective < bestCost) {
+      bestCost = effective;
+      bestTarget = z;
+      bestKind = kind;
+    }
+  }
+
+  if (!bestTarget) {
+    const label =
+      mode === 'city'
+        ? 'City'
+        : mode === 'yellow'
+        ? 'Yellow Zone'
+        : mode === 'blue'
+        ? 'Blue Zone'
+        : 'City, Yellow, or Blue safe exit';
+    return {
+      found: false,
+      targetZone: null,
+      steps: [],
+      totalHops: 0,
+      bottleneckSize: null,
+      soonestExpiryMs: null,
+      reason: skipHostiles
+        ? `No safe reachable ${label} found from here (try turning off Skip PvP or enabling World Jumps).`
+        : `No reachable ${label} connected on active portals from here.`,
+    };
+  }
+
+  const steps: PathStep[] = [];
+  let cursor = bestTarget.id;
+  let bottleneck: PortalSize | null = null;
+  let soonest: number | null = null;
+  let totalRedsOnRoute = 0;
+
+  while (cursor !== fromZoneId) {
+    const link = parent.get(cursor);
+    if (!link) break;
+    const fromZ = zoneMap.get(link.prevId)!;
+    const toZ = zoneMap.get(cursor)!;
+    totalRedsOnRoute += getActiveRedsCount(toZ, nowMs);
+    steps.unshift({
+      portal: link.portal,
+      fromZone: fromZ,
+      toZone: toZ,
+    });
+    const effectiveSize: PortalSize = isWorldPortal(link.portal) ? 20 : link.portal.size;
+    if (bottleneck === null || effectiveSize < bottleneck) {
+      bottleneck = effectiveSize;
+    }
+    if (!isWorldPortal(link.portal) && (soonest === null || link.portal.expiresAtMs < soonest)) {
+      soonest = link.portal.expiresAtMs;
+    }
+    cursor = link.prevId;
+  }
+
+  return {
+    found: true,
+    targetZone: bestTarget,
+    steps,
+    totalHops: steps.length,
+    bottleneckSize: bottleneck,
+    soonestExpiryMs: soonest,
+    hasRedsOnRoute: totalRedsOnRoute > 0,
+    totalRedsOnRoute,
+    exitKind: bestKind,
+  };
+}
+
 export function formatCountdown(remainingMs: number): string {
   if (remainingMs <= 0) return '00:00:00';
   const totalSec = Math.floor(remainingMs / 1000);

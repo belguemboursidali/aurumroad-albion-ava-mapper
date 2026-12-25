@@ -25,6 +25,7 @@ interface GoldRotationPanelProps {
   nowMs: number;
   worldJumpFilter: WorldJumpFilterLevel;
   worldBridgeCount: number;
+  isRoomClientMode?: boolean;
   onChangeTargetCount: (next: number) => void;
   onToggleIncludeWaiting: () => void;
   onFocusStopLeg: (stop: GoldRotationStop) => void;
@@ -48,6 +49,7 @@ export const GoldRotationPanel: React.FC<GoldRotationPanelProps> = ({
   nowMs,
   worldJumpFilter,
   worldBridgeCount,
+  isRoomClientMode = false,
   onChangeTargetCount,
   onToggleIncludeWaiting,
   onFocusStopLeg,
@@ -69,16 +71,18 @@ export const GoldRotationPanel: React.FC<GoldRotationPanelProps> = ({
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed top-16 right-3 md:right-4 z-40 w-[min(25rem,calc(100vw-1.5rem))] max-h-[calc(100vh-9.5rem)] rounded-2xl bg-slate-900/95 border border-amber-400/45 shadow-2xl backdrop-blur-xl flex flex-col overflow-hidden text-white pointer-events-auto"
+      className={`fixed right-[4.75rem] md:right-[5.25rem] z-40 w-[min(24rem,calc(100vw-6rem))] max-h-[calc(100vh-9.5rem)] rounded-2xl bg-[#0c1424]/96 border border-slate-700/70 shadow-[0_24px_56px_-18px_rgba(2,6,23,0.95)] backdrop-blur-xl flex flex-col overflow-hidden text-white pointer-events-auto ${
+        isRoomClientMode ? 'top-[calc(var(--room-bar-offset,56px)+64px)]' : 'top-16'
+      }`}
     >
       {/* Header */}
-      <div className="px-3.5 py-2.5 bg-slate-950/80 border-b border-slate-800 flex items-start justify-between gap-2 shrink-0">
+      <div className="px-3.5 py-2.5 bg-slate-950/60 border-b border-slate-800/85 flex items-start justify-between gap-2 shrink-0">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-200">
+          <div className="flex items-center gap-2 font-display text-[13px] font-semibold tracking-tight text-amber-200">
             <Compass className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             <span className="truncate">Home Gold Rotation</span>
             <span className="font-mono tabular-nums text-[11px] text-slate-300 shrink-0">
-              ({plan.actualCount}/{targetCount})
+              {plan.actualCount}/{targetCount}
             </span>
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400 truncate">

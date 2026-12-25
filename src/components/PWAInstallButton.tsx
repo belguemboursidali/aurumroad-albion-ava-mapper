@@ -200,7 +200,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               ? `Live Server Client connected (${mirrorPeerCount} ${mirrorPeerCount === 1 ? 'window' : 'windows'} on now) — Sync settings & desktop client`
               : 'Live Server Client — Sync settings & Windows desktop launcher'
           }
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-cyan-950/90 hover:bg-cyan-900 border border-cyan-400/65 text-cyan-100 text-xs font-bold shadow-lg backdrop-blur-md transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-[#0c1424]/92 hover:bg-slate-800/95 border border-cyan-400/45 text-cyan-100 text-xs font-semibold shadow-[0_10px_28px_-10px_rgba(2,6,23,0.85)] backdrop-blur-xl transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
         >
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -214,7 +214,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           <MonitorSmartphone className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
           <span className="hidden sm:inline">Server Client</span>
           {mirrorLiveStatus === 'connected' && mirrorPeerCount > 0 && (
-            <span className="px-1.5 py-0 rounded bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 font-mono text-[10px]">
+            <span className="font-mono tabular-nums text-[11px] text-emerald-300">
               {mirrorPeerCount} on
             </span>
           )}

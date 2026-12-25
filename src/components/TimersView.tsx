@@ -6,6 +6,7 @@ import {
   Clock,
   Flame,
   Link2,
+  Lock,
   MapPin,
   Moon,
   Plus,
@@ -303,8 +304,8 @@ export const TimersView: React.FC<TimersViewProps> = ({
   const [submittingQuickAdd, setSubmittingQuickAdd] = useState(false);
 
   const serverSched = useMemo(
-    () => getAmericasServerSchedule(nowMs, scheduleOverride),
-    [nowMs, scheduleOverride]
+    () => getAmericasServerSchedule(nowMs, 'auto'),
+    [nowMs]
   );
 
   // Build unified list of ALL tracked chest timers (from mapped zones + Quick Add standalone)
@@ -420,7 +421,7 @@ export const TimersView: React.FC<TimersViewProps> = ({
               <Moon className="w-4 h-4 text-indigo-300 shrink-0" />
             )}
             <div>
-              <div className="font-bold leading-tight">{serverSched.tierLabel}</div>
+              <div className="font-bold leading-tight">US Server · {serverSched.tierLabel}</div>
               <div className="text-[10px] opacity-80 font-mono">
                 {serverSched.utcClockFull}
                 {showLocalTime ? ` · Local ${serverSched.localClockFull}` : ''}
@@ -461,34 +462,15 @@ export const TimersView: React.FC<TimersViewProps> = ({
         </div>
       </div>
 
-      {/* Americas Dynamic Spawn Schedule + Manual Override */}
+      {/* Fixed US Server (Americas) Dynamic Spawn Schedule */}
       <section className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Dynamic Spawn Rates (Americas UTC Schedule)
+            Dynamic Spawn Rates (US Server · Americas UTC)
           </div>
-          <div className="inline-flex items-center gap-1 bg-[#0d131b] p-1 rounded-lg border border-white/10">
-            {(
-              [
-                { id: 'auto', label: 'Auto UTC' },
-                { id: 'peak', label: 'Force Peak (7.5m)' },
-                { id: 'moderate', label: 'Force Mod (15m)' },
-                { id: 'offpeak', label: 'Force Off (22.5m)' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onChangeScheduleOverride(opt.id)}
-                className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
-                  scheduleOverride === opt.id
-                    ? 'bg-amber-500 text-slate-950 font-bold'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className="inline-flex items-center gap-1.5 bg-[#0d131b] px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] font-semibold text-slate-300 select-none cursor-default">
+            <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+            <span>US Server · Fixed Auto UTC</span>
           </div>
         </div>
 

@@ -83,7 +83,10 @@ export interface ZoneFeatures {
   disabledHandles?: string[];
   lastUpdatedAt?: number;
   intelUpdatedAt?: number;
+  clearedResources?: Partial<Record<ResourceType, number>>;
 }
+
+export type ResourceClearFilter = 'all' | 'open' | 'cleared';
 
 export interface AlbionMapCounts {
   largeGold: number;

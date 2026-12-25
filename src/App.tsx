@@ -11,10 +11,12 @@ import {
   compactChestTimersForSave,
   evaluateChestTimer,
   findBestRouteForFilter,
+  findNearestSafeExit,
   findShortestRoadPath,
   formatShortDuration,
   getActiveRedsCount,
   lookupAlbionMap,
+  type SafeExitKind,
 } from './utils/avaDecoder';
 import { playWindowOpenChime } from './utils/soundChime';
 import {
@@ -33,6 +35,7 @@ import { ScoutCharacterIcon } from './components/AvaIcons';
 import { ZoneNode } from './components/ZoneNode';
 import { ConnectionEdgePillsLayer, ConnectionEdgeSvgLayer } from './components/ConnectionEdge';
 import { CanvasToolbars } from './components/CanvasToolbars';
+import { LeftCommandMenu } from './components/LeftCommandMenu';
 import {
   ReportConnectionModal,
   type ConnectionSubmitPayload,
@@ -106,6 +109,7 @@ import type {
   DecodedAvaRoad,
   GatheringFilterResource,
   HuntFilterMode,
+  HuntLog,
   MappedZone,
   PathResult,
   PortalConnection,
@@ -256,6 +260,7 @@ function buildMirrorSnapshotSignature(
         z.notes || '',
         z.features?.intelUpdatedAt ?? 0,
         JSON.stringify(z.features?.chestTimers ?? []),
+        JSON.stringify(z.features?.clearedResources ?? {}),
       ].join('|')
     );
   const pParts = [...portals]
@@ -460,6 +465,24 @@ function AlbionRoadsCanvasApp() {
   const [resourceFilter, setResourceFilter] = useState<GatheringFilterResource>(
     initialSession.resourceFilter
   );
+  const [clearAllMode, setClearAllMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('aurumroad_fast_clear_all_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleClearAllMode = useCallback(() => {
+    setClearAllMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('aurumroad_fast_clear_all_mode', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const [skipHostiles, setSkipHostiles] = useState<boolean>(initialSession.skipHostiles);
   const [activeJumpZoneId, setActiveJumpZoneId] = useState<string | null>(
     initialSession.activeJumpZoneId
@@ -468,11 +491,15 @@ function AlbionRoadsCanvasApp() {
     initialSession.isolateActiveJump
   );
   const [jumpListOpen, setJumpListOpen] = useState<boolean>(initialSession.jumpListOpen);
+  const [leftMenuOpen, setLeftMenuOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
   const [filterMenuOpen, setFilterMenuOpen] = useState<boolean>(initialSession.filterMenuOpen);
   const [rightTab, setRightTab] = useState<'targets' | 'exits' | null>(initialSession.rightTab);
-  const [scheduleOverride, setScheduleOverride] = useState<ServerScheduleOverride>(
-    initialSession.scheduleOverride
-  );
+  const [scheduleOverride] = useState<ServerScheduleOverride>('auto');
+  const setScheduleOverride = (_mode: ServerScheduleOverride) => {
+    // Fixed US Server (Americas) Auto UTC schedule — manual override disabled.
+  };
   const [showLocalTime, setShowLocalTime] = useState<boolean>(initialSession.showLocalTime);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(initialSession.soundEnabled);
   const [standaloneChestTimers, setStandaloneChestTimers] = useState<StandaloneChestTimer[]>(
@@ -5491,6 +5518,43 @@ function AlbionRoadsCanvasApp() {
     }
   };
 
+  const handleFindSafeExit = (mode: 'any' | SafeExitKind) => {
+    const activeGroupZones = currentActiveGroup?.zones ?? visibleZones;
+    const startZone =
+      zones.find((z) => z.id === playerZoneId) ??
+      zones.find((z) => z.id === selectedZoneId) ??
+      activeGroupZones.find((z) => z.id === playerZoneId) ??
+      activeGroupZones.find((z) => z.id === selectedZoneId) ??
+      currentActiveGroup?.homeZone ??
+      activeGroupZones[0] ??
+      zones.find((z) => z.isHome) ??
+      zones[0];
+    if (!startZone) return;
+    const res = findNearestSafeExit(
+      zones,
+      effectivePortals,
+      startZone.id,
+      mode,
+      skipHostiles,
+      nowMs
+    );
+    if (res.found && res.targetZone) {
+      setActiveRoute(res);
+      panToZone(res.targetZone.id);
+      const kindLabel =
+        res.exitKind === 'city'
+          ? 'City'
+          : res.exitKind === 'yellow'
+          ? 'Yellow Zone'
+          : 'Blue Zone';
+      setStatusNotice(
+        `Way out (${kindLabel}): ${res.totalHops}j from ${startZone.name} to ${res.targetZone.name}`
+      );
+    } else {
+      setStatusNotice(res.reason || 'No reachable City, Yellow, or Blue exit found.');
+    }
+  };
+
   const handleToggleGoldRotation = () => {
     setGoldRotationOpen((prev) => {
       const next = !prev;
@@ -5760,6 +5824,38 @@ function AlbionRoadsCanvasApp() {
       }}
       className="relative w-screen h-screen overflow-hidden select-none text-white"
     >
+      {/* Left-Side Road Filters Menu: Clear All at Once Toggle, Focus Filter & Live World Jump */}
+      <LeftCommandMenu
+        groups={groups}
+        isRoomClientMode={isRoomClientMode}
+        open={leftMenuOpen}
+        onOpenChange={setLeftMenuOpen}
+        huntFilter={huntFilter}
+        resourceFilter={resourceFilter}
+        skipHostiles={skipHostiles}
+        onChangeHuntFilter={setHuntFilter}
+        onChangeResourceFilter={setResourceFilter}
+        onToggleSkipHostiles={() => setSkipHostiles((v) => !v)}
+        onBestRoute={handleBestRoute}
+        goldRotationOpen={goldRotationOpen}
+        goldRotationCount={goldRotationPlan.actualCount}
+        goldRotationTarget={rotationTargetCount}
+        onToggleGoldRotation={handleToggleGoldRotation}
+        clearAllMode={clearAllMode}
+        onToggleClearAllMode={handleToggleClearAllMode}
+        worldJumpFilter={worldJumpFilter}
+        maxLiveWorldJumps={roomMaxLiveWorldJumps}
+        onChangeWorldJumpFilter={handleChangeWorldJumpFilter}
+        mergeCountsByHop={worldFiltered.mergeCountsByHop}
+        mergeCountAll={worldFiltered.mergeCountAll}
+        originGroupCount={worldFiltered.originGroups.length}
+        worldBridgeCount={worldBridgeCount}
+        onOpenWorldBridges={() => setWorldBridgeOpen(true)}
+        onSaveVirtualMerges={
+          worldFiltered.appliedBridges.length > 0 ? handleSaveVirtualMerges : undefined
+        }
+      />
+
       {/* Floating Toolbars, Filter Bar & Docks */}
       <CanvasToolbars
         zones={zones}
@@ -5853,7 +5949,9 @@ function AlbionRoadsCanvasApp() {
         onSaveVirtualMerges={
           worldFiltered.appliedBridges.length > 0 ? handleSaveVirtualMerges : undefined
         }
+        portals={effectivePortals}
         onBestRoute={handleBestRoute}
+        onFindSafeExit={handleFindSafeExit}
         goldRotationOpen={goldRotationOpen}
         goldRotationCount={goldRotationPlan.actualCount}
         goldRotationTarget={rotationTargetCount}
@@ -5864,6 +5962,7 @@ function AlbionRoadsCanvasApp() {
           worldBridgeOpen ||
           Boolean(pendingDeleteGroup)
         }
+        leftMenuOpen={leftMenuOpen}
         jumpListOpen={jumpListOpen}
         onChangeJumpListOpen={setJumpListOpen}
         filterMenuOpen={filterMenuOpen}
@@ -6161,6 +6260,7 @@ function AlbionRoadsCanvasApp() {
               zone={zone}
               huntFilter={huntFilter}
               resourceFilter={resourceFilter}
+              clearAllMode={clearAllMode}
               showLocalTime={showLocalTime}
               isRouteEnd={
                 activeRoute?.found
@@ -6227,6 +6327,7 @@ function AlbionRoadsCanvasApp() {
         nowMs={nowMs}
         worldJumpFilter={worldJumpFilter}
         worldBridgeCount={worldFiltered.mergeCountAll}
+        isRoomClientMode={isRoomClientMode}
         onChangeTargetCount={(next) =>
           setRotationTargetCount(Math.max(1, Math.min(10, Math.round(next))))
         }
